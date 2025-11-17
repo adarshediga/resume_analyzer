@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Resume Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: linear-gradient(180deg,#0f172a,#0b1220); color: #fff; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    .card { background: rgba(255,255,255,0.04); backdrop-filter: blur(8px); border-radius: 12px; padding: 22px; max-width: 880px; margin: 36px auto; box-shadow: 0 10px 30px rgba(2,6,23,0.6); border: 1px solid rgba(255,255,255,0.04); }
+    .dot { width: 10px; height: 10px; border-radius: 999px; background: #60a5fa; animation: bounce 1s infinite; display:inline-block }
+    .dot:nth-child(2){ animation-delay: 0.12s } .dot:nth-child(3){ animation-delay: 0.24s }
+    @keyframes bounce { 0%,80%,100%{ transform: translateY(0) } 40%{ transform: translateY(-8px) } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 class="text-2xl font-semibold text-center text-sky-300">⚡ AI Resume Analyzer — OpenAI Edition</h1>
+
+    <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+      <input id="companyInput" placeholder="Company (e.g., Google)" class="col-span-1 md:col-span-1 p-3 rounded bg-slate-800 border border-slate-700" />
+      <input id="roleInput" placeholder="Job Role (e.g., Data Scientist)" class="col-span-1 md:col-span-1 p-3 rounded bg-slate-800 border border-slate-700" />
+      <input id="fileInput" type="file" accept=".pdf" class="col-span-1 md:col-span-1 p-3 rounded bg-slate-800 border border-slate-700" />
+    </div>
+
+    <div class="mt-4 flex gap-3">
+      <button id="analyzeBtn" class="px-4 py-2 rounded bg-sky-500 hover:bg-sky-600">Analyze</button>
+      <div id="loading" class="hidden items-center gap-2 text-sky-300">
+        <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+        <span class="ml-2">Analyzing...</span>
+      </div>
+    </div>
+
+    <div id="resultArea" class="mt-6 hidden">
+      <div class="flex items-center gap-6">
+        <div class="relative w-28 h-28">
+          <svg viewBox="0 0 132 132" class="w-full h-full -rotate-90">
+            <circle cx="66" cy="66" r="60" stroke="#0f172a" stroke-width="12" fill="none"></circle>
+            <circle id="ring" cx="66" cy="66" r="60" stroke="#3b82f6" stroke-width="12" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="377" fill="none"></circle>
+          </svg>
+          <div class="absolute inset-0 flex items-center justify-center text-lg font-semibold" id="scoreText">0%</div>
+        </div>
+
+        <div class="flex-1">
+          <h2 id="titleText" class="text-lg font-semibold text-sky-200"></h2>
+          <p id="companyText" class="text-sm text-slate-300"></p>
+        </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="p-4 bg-slate-800 rounded">
+          <h3 class="font-semibold text-sky-300">Matched Skills</h3>
+          <div id="matchedList" class="mt-2 flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="p-4 bg-slate-800 rounded">
+          <h3 class="font-semibold text-rose-300">Missing Skills</h3>
+          <div id="missingList" class="mt-2 flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="errorArea" class="mt-4 hidden p-3 rounded bg-rose-900/40 text-rose-200"></div>
+  </div>
+
+  <script>
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const loading = document.getElementById("loading");
+    const resultArea = document.getElementById("resultArea");
+    const errorArea = document.getElementById("errorArea");
+    const ring = document.getElementById("ring");
+    const scoreText = document.getElementById("scoreText");
+    const titleText = document.getElementById("titleText");
+    const companyText = document.getElementById("companyText");
+    const matchedList = document.getElementById("matchedList");
+    const missingList = document.getElementById("missingList");
+
+    function setProgress(score) {
+      const circumference = 2 * Math.PI * 60; // r = 60
+      const offset = circumference - (circumference * score) / 100;
+      ring.style.strokeDashoffset = offset;
+      scoreText.textContent = score + "%";
+    }
+
+    function makeBadge(text, matched=true) {
+      const el = document.createElement("span");
+      el.textContent = text;
+      el.className = matched ? "px-3 py-1 rounded bg-sky-600/30 text-sky-200 text-sm" : "px-3 py-1 rounded bg-rose-600/30 text-rose-200 text-sm";
+      return el;
+    }
+
+    analyzeBtn.addEventListener("click", async () => {
+      errorArea.classList.add("hidden");
+      resultArea.classList.add("hidden");
+      matchedList.innerHTML = "";
+      missingList.innerHTML = "";
+
+      const company_name = document.getElementById("companyInput").value.trim();
+      const job_role = document.getElementById("roleInput").value.trim();
+      const file = document.getElementById("fileInput").files[0];
+
+      if (!file || !job_role) {
+        errorArea.textContent = "Please provide a job role and upload a PDF resume.";
+        errorArea.classList.remove("hidden");
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("company_name", company_name);
+      fd.append("job_role", job_role);
+      fd.append("resume", file);
+
+      loading.classList.remove("hidden");
+      analyzeBtn.disabled = true;
+
+      try {
+        const resp = await fetch("http://127.0.0.1:5000/analyze", { method: "POST", body: fd });
+        const data = await resp.json();
+        loading.classList.add("hidden");
+        analyzeBtn.disabled = false;
+
+        if (data.error) {
+          errorArea.textContent = data.error;
+          errorArea.classList.remove("hidden");
+          return;
+        }
+
+        // Show results
+        titleText.textContent = `${data.job_role || data.jobRole} — ${data.company || data.company}`;
+        companyText.textContent = `Company focus: ${data.company || 'General'}`;
+        setProgress(Number(data.match_score ?? data.matchScore ?? 0));
+
+        const matched = (data.matched_skills ?? data.matchedSkills ?? []);
+        const missing = (data.missing_skills ?? data.missingSkills ?? []);
+
+        if (matched.length) matched.forEach(s => matchedList.appendChild(makeBadge(s, true)));
+        else matchedList.innerHTML = "<span class='text-slate-400'>No matched skills</span>";
+
+        if (missing.length) missing.forEach(s => missingList.appendChild(makeBadge(s, false)));
+        else missingList.innerHTML = "<span class='text-slate-400'>No missing skills</span>";
+
+        resultArea.classList.remove("hidden");
+      } catch (err) {
+        loading.classList.add("hidden");
+        analyzeBtn.disabled = false;
+        errorArea.textContent = "Error analyzing resume: " + (err.message || err);
+        errorArea.classList.remove("hidden");
+        console.error(err);
+      }
+    });
+  </script>
+</body>
+</html>
